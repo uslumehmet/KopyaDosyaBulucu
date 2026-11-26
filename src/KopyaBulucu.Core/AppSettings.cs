@@ -13,6 +13,9 @@ public sealed class AppSettings
     public bool IncludeSubfolders { get; set; } = true;
     public bool SkipHiddenAndSystem { get; set; } = true;
 
+    /// <summary>Program, proje ve sanal makine dosyaları taranmaz; silinirlerse o program bozulur.</summary>
+    public bool SkipProgramFiles { get; set; } = true;
+
     /// <summary>Bundan küçük dosyalar taranmaz (KB). 0 = boş olmayan her dosya.</summary>
     public int MinimumSizeKb { get; set; } = 1;
 
@@ -26,6 +29,7 @@ public sealed class AppSettings
         Folders = Folders.ToList(),
         IncludeSubfolders = IncludeSubfolders,
         SkipHiddenAndSystem = SkipHiddenAndSystem,
+        SkipProgramFiles = SkipProgramFiles,
         MinimumSize = Math.Max(1L, MinimumSizeKb * 1024L),
     };
 

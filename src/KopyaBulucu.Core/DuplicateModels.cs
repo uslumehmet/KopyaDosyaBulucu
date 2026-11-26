@@ -37,6 +37,9 @@ public sealed record ScanOptions
     public bool IncludeSubfolders { get; init; } = true;
     public bool SkipHiddenAndSystem { get; init; } = true;
 
+    /// <summary>Program, proje ve sanal makine dosyaları atlanır (bkz. <see cref="ProtectedPaths"/>).</summary>
+    public bool SkipProgramFiles { get; init; } = true;
+
     /// <summary>Bundan küçük dosyalar atlanır. Boş dosyalar her zaman atlanır.</summary>
     public long MinimumSize { get; init; } = 1;
 }

@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using System.Security.Cryptography;
 
 namespace KopyaBulucu.Core;
@@ -20,7 +21,7 @@ public static class DuplicateScanner
     public static ScanResult Scan(ScanOptions options, IProgress<ScanProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         int skipped = 0;
-        var files = ListFiles(options, progress, ref skipped, cancellationToken);
+        var files = ListFiles(options, progress, cancellationToken);
 
         // 1. adım: aynı boyutta en az iki dosya olanlar aday.
         var sizeGroups = files
@@ -70,7 +71,7 @@ public static class DuplicateScanner
         return new ScanResult(ordered, files.Count, skipped);
     }
 
-    private static List<DuplicateFile> ListFiles(ScanOptions options, IProgress<ScanProgress>? progress, ref int skipped, CancellationToken cancellationToken)
+    private static List<DuplicateFile> ListFiles(ScanOptions options, IProgress<ScanProgress>? progress, CancellationToken cancellationToken)
     {
         var skip = FileAttributes.ReparsePoint | FileAttributes.Offline;
         if (options.SkipHiddenAndSystem)
@@ -86,6 +87,7 @@ public static class DuplicateScanner
         };
 
         long minimum = Math.Max(1, options.MinimumSize);
+        bool protect = options.SkipProgramFiles;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var files = new List<DuplicateFile>();
 
@@ -96,27 +98,28 @@ public static class DuplicateScanner
                 continue;
             }
 
-            foreach (string path in Directory.EnumerateFiles(folder, "*", enumeration))
+            var entries = new FileSystemEnumerable<DuplicateFile>(
+                Path.GetFullPath(folder),
+                (ref FileSystemEntry e) => new DuplicateFile(e.ToFullPath(), e.Length, e.CreationTimeUtc.LocalDateTime, e.LastWriteTimeUtc.LocalDateTime),
+                enumeration)
+            {
+                ShouldIncludePredicate = (ref FileSystemEntry e) => !e.IsDirectory && !(protect && ProtectedPaths.IsSkippedFile(e.FileName)),
+                ShouldRecursePredicate = (ref FileSystemEntry e) => !(protect && ProtectedPaths.IsSkippedFolder(e.Directory, e.FileName)),
+            };
+
+            foreach (var file in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
                 // İç içe klasörler seçildiyse (C:\A ve C:\A\B) aynı dosya iki kez sayılmasın.
-                if (!seen.Add(Path.GetFullPath(path)))
+                if (!seen.Add(file.Path))
                 {
                     continue;
                 }
 
-                try
+                if (file.Size >= minimum)
                 {
-                    var info = new FileInfo(path);
-                    if (info.Length >= minimum)
-                    {
-                        files.Add(new DuplicateFile(info.FullName, info.Length, info.CreationTime, info.LastWriteTime));
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    skipped++;
+                    files.Add(file);
                 }
 
                 if (seen.Count % ReportEvery == 0)

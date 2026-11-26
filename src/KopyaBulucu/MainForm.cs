@@ -23,19 +23,19 @@ internal sealed class MainForm : Form
     private readonly Button _removeFolderButton;
     private readonly CheckBox _subfoldersCheck;
     private readonly CheckBox _hiddenCheck;
+    private readonly CheckBox _programCheck;
+    private readonly ToolTip _toolTip = new() { AutoPopDelay = 20000 };
     private readonly Label _minimumLabel;
     private readonly NumericUpDown _minimumBox;
     private readonly Button _scanButton;
     private readonly Button _stopButton;
     private readonly ProgressBar _progressBar;
     private readonly Label _statusLabel;
-    private readonly ListView _resultList;
-    private readonly ColumnHeader _nameColumn;
-    private readonly ColumnHeader _folderColumn;
-    private readonly ColumnHeader _sizeColumn;
-    private readonly ColumnHeader _dateColumn;
+    private readonly ResultList _resultList;
+    private readonly Label _hintLabel;
     private readonly Label _keepLabel;
     private readonly ComboBox _keepBox;
+    private readonly Label _keepSuffixLabel;
     private readonly Button _autoSelectButton;
     private readonly Button _clearSelectionButton;
     private readonly Label _selectionLabel;
@@ -50,7 +50,6 @@ internal sealed class MainForm : Form
     private ScanResult? _lastResult;
     private CancellationTokenSource? _cancel;
     private readonly Stopwatch _progressClock = Stopwatch.StartNew();
-    private bool _bulkUpdate;
 
     public MainForm()
     {
@@ -114,6 +113,7 @@ internal sealed class MainForm : Form
         // --- Seçenekler ---
         _subfoldersCheck = new CheckBox { AutoSize = true, Checked = _settings.IncludeSubfolders, Margin = new Padding(3, 6, 12, 0) };
         _hiddenCheck = new CheckBox { AutoSize = true, Checked = _settings.SkipHiddenAndSystem, Margin = new Padding(3, 6, 12, 0) };
+        _programCheck = new CheckBox { AutoSize = true, Checked = _settings.SkipProgramFiles, Margin = new Padding(3, 6, 12, 0) };
         _minimumLabel = new Label { AutoSize = true, Margin = new Padding(3, 8, 0, 0) };
         _minimumBox = new NumericUpDown
         {
@@ -127,6 +127,7 @@ internal sealed class MainForm : Form
         var kbLabel = new Label { AutoSize = true, Text = "KB", Margin = new Padding(0, 8, 3, 0) };
         var optionsRow = Flow(_subfoldersCheck, _hiddenCheck, _minimumLabel, _minimumBox, kbLabel);
         optionsRow.Margin = new Padding(0, 6, 0, 0);
+        var protectRow = Flow(_programCheck);
 
         // --- Tara ---
         _scanButton = new Button { AutoSize = true, MinimumSize = new Size(110, 30), Font = _headerFont };
@@ -139,53 +140,42 @@ internal sealed class MainForm : Form
         scanRow.Margin = new Padding(0, 10, 0, 6);
 
         // --- Sonuçlar ---
-        _nameColumn = new ColumnHeader();
-        _folderColumn = new ColumnHeader();
-        _sizeColumn = new ColumnHeader { TextAlign = HorizontalAlignment.Right };
-        _dateColumn = new ColumnHeader();
-        _resultList = new ListView
-        {
-            Dock = DockStyle.Fill,
-            View = View.Details,
-            CheckBoxes = true,
-            FullRowSelect = true,
-            ShowGroups = true,
-            HideSelection = false,
-            ShowItemToolTips = true,
-        };
-        _resultList.Columns.AddRange([_nameColumn, _folderColumn, _sizeColumn, _dateColumn]);
-        _resultList.ItemChecked += (_, _) =>
-        {
-            if (!_bulkUpdate)
-            {
-                UpdateSelectionSummary();
-            }
-        };
-        _resultList.DoubleClick += (_, _) => ForFocusedFile(FileActions.ShowInExplorer);
+        _resultList = new ResultList { Dock = DockStyle.Fill };
+        _resultList.MarksChanged += (_, _) => UpdateSelectionSummary();
+        _resultList.FileActivated += (_, file) => Try(() => FileActions.ShowInExplorer(file.Path));
 
         _openItem = new ToolStripMenuItem(string.Empty, null, (_, _) => ForFocusedFile(FileActions.Open));
         _showItem = new ToolStripMenuItem(string.Empty, null, (_, _) => ForFocusedFile(FileActions.ShowInExplorer));
         _copyPathItem = new ToolStripMenuItem(string.Empty, null, (_, _) => ForFocusedFile(Clipboard.SetText));
         _itemMenu = new ContextMenuStrip();
         _itemMenu.Items.AddRange([_showItem, _openItem, _copyPathItem]);
-        _itemMenu.Opening += (_, e) => e.Cancel = _resultList.FocusedItem is null;
+        _itemMenu.Opening += (_, e) => e.Cancel = _resultList.FocusedFile is null;
         _resultList.ContextMenuStrip = _itemMenu;
 
         // --- Alt çubuk ---
-        _keepLabel = new Label { AutoSize = true, Margin = new Padding(3, 8, 3, 0) };
-        _keepBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190, Margin = new Padding(3, 4, 3, 0) };
-        _autoSelectButton = new Button { AutoSize = true };
-        _autoSelectButton.Click += (_, _) => AutoSelect();
-        _clearSelectionButton = new Button { AutoSize = true };
-        _clearSelectionButton.Click += (_, _) => SetAllChecked(false);
-        _selectionLabel = new Label { AutoSize = true, Margin = new Padding(12, 8, 3, 0) };
-        _deleteButton = new Button { AutoSize = true, MinimumSize = new Size(0, 30), Anchor = AnchorStyles.Right };
-        _deleteButton.Click += (_, _) => DeleteSelected();
+        _hintLabel = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 3, 0) };
+        _selectionLabel = new Label { AutoSize = true, Font = _headerFont, Anchor = AnchorStyles.Right, Margin = new Padding(12, 6, 3, 0) };
+        var hintRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };
+        hintRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        hintRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        hintRow.Controls.Add(_hintLabel, 0, 0);
+        hintRow.Controls.Add(_selectionLabel, 1, 0);
 
-        var bottomRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 8, 0, 0) };
+        // "Her gruptan [en eski dosyayı] koru, [Kalanları işaretle]" bir cümle gibi okunur.
+        _keepLabel = new Label { AutoSize = true, Margin = new Padding(3, 9, 0, 0) };
+        _keepBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 235, Margin = new Padding(4, 5, 4, 0) };
+        _keepSuffixLabel = new Label { AutoSize = true, Margin = new Padding(0, 9, 6, 0) };
+        _autoSelectButton = new Button { AutoSize = true, MinimumSize = new Size(0, 30) };
+        _autoSelectButton.Click += (_, _) => AutoSelect();
+        _clearSelectionButton = new Button { AutoSize = true, MinimumSize = new Size(0, 30), Margin = new Padding(8, 3, 3, 3) };
+        _clearSelectionButton.Click += (_, _) => _resultList.SetMarks([]);
+        _deleteButton = new Button { AutoSize = true, MinimumSize = new Size(0, 30), Anchor = AnchorStyles.Right, Font = _headerFont };
+        _deleteButton.Click += async (_, _) => await DeleteMarkedAsync();
+
+        var bottomRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 4, 0, 0) };
         bottomRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bottomRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        bottomRow.Controls.Add(Flow(_keepLabel, _keepBox, _autoSelectButton, _clearSelectionButton, _selectionLabel), 0, 0);
+        bottomRow.Controls.Add(Flow(_keepLabel, _keepBox, _keepSuffixLabel, _autoSelectButton, _clearSelectionButton), 0, 0);
         bottomRow.Controls.Add(_deleteButton, 1, 0);
 
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
@@ -193,14 +183,18 @@ internal sealed class MainForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.Controls.Add(headerRow, 0, 0);
         root.Controls.Add(folderRow, 0, 1);
         root.Controls.Add(optionsRow, 0, 2);
-        root.Controls.Add(scanRow, 0, 3);
-        root.Controls.Add(_resultList, 0, 4);
-        root.Controls.Add(bottomRow, 0, 5);
+        root.Controls.Add(protectRow, 0, 3);
+        root.Controls.Add(scanRow, 0, 4);
+        root.Controls.Add(_resultList, 0, 5);
+        root.Controls.Add(hintRow, 0, 6);
+        root.Controls.Add(bottomRow, 0, 7);
         Controls.Add(root);
 
         AcceptButton = _scanButton;
@@ -225,27 +219,37 @@ internal sealed class MainForm : Form
         _removeFolderButton.Text = Lang.T("Kaldır", "Remove");
         _subfoldersCheck.Text = Lang.T("Alt klasörleri de tara", "Include subfolders");
         _hiddenCheck.Text = Lang.T("Gizli ve sistem dosyalarını atla", "Skip hidden and system files");
+        _programCheck.Text = Lang.T(
+            "Program, proje ve sanal makine dosyalarını atla (önerilir: bunlar aynı olsa da silinirse program bozulur)",
+            "Skip program, project and virtual machine files (recommended: deleting them breaks the program even if they are identical)");
+        _toolTip.SetToolTip(_programCheck,
+            Lang.T("Şu klasörlere girilmez: ", "These folders are skipped: ")
+            + string.Join(", ", ProtectedPaths.ProgramFolderNames)
+            + Lang.T(", sürücü kökündeki Windows ve Program Files.", ", Windows and Program Files at the drive root.")
+            + Lang.T("\nŞu dosyalar atlanır: ", "\nThese files are skipped: ")
+            + string.Join(" ", ProtectedPaths.VirtualMachineExtensions));
         _minimumLabel.Text = Lang.T("Şundan küçükleri atla:", "Skip files smaller than:");
         _scanButton.Text = Lang.T("Tara", "Scan");
         _stopButton.Text = Lang.T("Durdur", "Stop");
-        _nameColumn.Text = Lang.T("Ad", "Name");
-        _folderColumn.Text = Lang.T("Klasör", "Folder");
-        _sizeColumn.Text = Lang.T("Boyut", "Size");
-        _dateColumn.Text = Lang.T("Oluşturulma", "Created");
+        _resultList.ApplyTexts();
         _showItem.Text = Lang.T("Klasörde göster", "Show in folder");
         _openItem.Text = Lang.T("Aç", "Open");
         _copyPathItem.Text = Lang.T("Yolu kopyala", "Copy path");
-        _keepLabel.Text = Lang.T("Her gruptan bırakılacak:", "Keep in each group:");
-        _autoSelectButton.Text = Lang.T("Diğerlerini seç", "Select the others");
-        _clearSelectionButton.Text = Lang.T("Seçimi temizle", "Clear selection");
-        _deleteButton.Text = Lang.T("Seçilenleri Geri Dönüşüm Kutusu'na gönder", "Move selected to Recycle Bin");
+        _hintLabel.Text = Lang.T(
+            "İşaretli dosyalar Geri Dönüşüm Kutusu'na gönderilir, işaretsizler yerinde kalır. İşaretlemek için kutucuğa tıklayın ya da boşluk tuşuna basın.",
+            "Marked files go to the Recycle Bin, unmarked ones stay where they are. Click the box or press Space to mark a file.");
+        _keepLabel.Text = Lang.T("Her gruptan", "Keep");
+        _keepSuffixLabel.Text = Lang.T("koru,", "in each group,");
+        _autoSelectButton.Text = Lang.T("Kalanları işaretle", "Mark the rest");
+        _clearSelectionButton.Text = Lang.T("İşaretleri kaldır", "Clear marks");
+        _deleteButton.Text = Lang.T("İşaretlileri Geri Dönüşüm Kutusu'na gönder", "Move marked files to Recycle Bin");
 
         int keep = _keepBox.SelectedIndex >= 0 ? _keepBox.SelectedIndex : (int)_settings.KeepRule;
         _keepBox.Items.Clear();
         _keepBox.Items.AddRange([
-            Lang.T("En eski (asıl dosya)", "Oldest (the original)"),
-            Lang.T("En yeni", "Newest"),
-            Lang.T("Klasör yolu en kısa olan", "Shortest folder path"),
+            Lang.T("en eski dosyayı (asıl dosya)", "the oldest file (the original)"),
+            Lang.T("en yeni dosyayı", "the newest file"),
+            Lang.T("klasör yolu en kısa olanı", "the one with the shortest path"),
         ]);
         _keepBox.SelectedIndex = keep;
 
@@ -258,7 +262,6 @@ internal sealed class MainForm : Form
             _statusLabel.Text = DescribeResult(_lastResult);
         }
 
-        PopulateResults(keepChecks: true);
         UpdateSelectionSummary();
     }
 
@@ -355,7 +358,8 @@ internal sealed class MainForm : Form
         SetScanning(true);
         _groups = [];
         _lastResult = null;
-        PopulateResults(keepChecks: false);
+        _resultList.SetMarks([]);
+        _resultList.SetGroups(_groups, _scannedRoots);
         _statusLabel.Text = Lang.T("Dosyalar listeleniyor...", "Listing files...");
 
         try
@@ -363,7 +367,7 @@ internal sealed class MainForm : Form
             var result = await Task.Run(() => DuplicateScanner.Scan(options, progress, token), token);
             _lastResult = result;
             _groups = result.Groups.ToList();
-            PopulateResults(keepChecks: false);
+            _resultList.SetGroups(_groups, _scannedRoots);
             _statusLabel.Text = DescribeResult(result);
         }
         catch (OperationCanceledException)
@@ -435,6 +439,7 @@ internal sealed class MainForm : Form
         _folderList.Enabled = !scanning;
         _subfoldersCheck.Enabled = !scanning;
         _hiddenCheck.Enabled = !scanning;
+        _programCheck.Enabled = !scanning;
         _minimumBox.Enabled = !scanning;
         _progressBar.Style = ProgressBarStyle.Continuous;
         _progressBar.Value = 0;
@@ -444,81 +449,24 @@ internal sealed class MainForm : Form
 
     // ------------------------------------------------------------------ sonuç listesi
 
-    private void PopulateResults(bool keepChecks)
-    {
-        var checkedPaths = keepChecks ? CheckedFiles().Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
-
-        _bulkUpdate = true;
-        _resultList.BeginUpdate();
-        _resultList.Items.Clear();
-        _resultList.Groups.Clear();
-        foreach (var group in _groups)
-        {
-            string header = Lang.T(
-                $"{group.Files.Count} kopya · her biri {SizeText.Format(group.Size)} · {SizeText.Format(group.WastedBytes)} boşa",
-                $"{group.Files.Count} copies · {SizeText.Format(group.Size)} each · {SizeText.Format(group.WastedBytes)} wasted");
-            var listGroup = new ListViewGroup(header);
-            _resultList.Groups.Add(listGroup);
-            foreach (var file in group.Files)
-            {
-                var item = new ListViewItem([file.Name, PathDisplay.Folder(file.Folder, _scannedRoots), SizeText.Format(file.Size), file.CreationTime.ToString("g", System.Globalization.CultureInfo.CurrentCulture)], listGroup)
-                {
-                    Tag = file,
-                    Checked = checkedPaths.Contains(file.Path),
-                    ToolTipText = file.Path,
-                };
-                _resultList.Items.Add(item);
-            }
-        }
-
-        _resultList.EndUpdate();
-        _bulkUpdate = false;
-        UpdateSelectionSummary();
-    }
-
-    private IEnumerable<DuplicateFile> CheckedFiles() =>
-        _resultList.CheckedItems.Cast<ListViewItem>().Select(i => (DuplicateFile)i.Tag!);
+    private List<DuplicateFile> MarkedFiles() =>
+        _groups.SelectMany(g => g.Files).Where(f => _resultList.Marked.Contains(f.Path)).ToList();
 
     private void AutoSelect()
     {
         var rule = (KeepRule)Math.Max(0, _keepBox.SelectedIndex);
         _settings.KeepRule = rule;
-        var toRemove = _groups.SelectMany(g => Selection.FilesToRemove(g, rule)).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        _bulkUpdate = true;
-        _resultList.BeginUpdate();
-        foreach (ListViewItem item in _resultList.Items)
-        {
-            item.Checked = toRemove.Contains(((DuplicateFile)item.Tag!).Path);
-        }
-
-        _resultList.EndUpdate();
-        _bulkUpdate = false;
-        UpdateSelectionSummary();
-    }
-
-    private void SetAllChecked(bool value)
-    {
-        _bulkUpdate = true;
-        _resultList.BeginUpdate();
-        foreach (ListViewItem item in _resultList.Items)
-        {
-            item.Checked = value;
-        }
-
-        _resultList.EndUpdate();
-        _bulkUpdate = false;
-        UpdateSelectionSummary();
+        _resultList.SetMarks(_groups.SelectMany(g => Selection.FilesToRemove(g, rule)).Select(f => f.Path));
     }
 
     private void UpdateSelectionSummary()
     {
-        var selected = CheckedFiles().ToList();
-        _selectionLabel.Text = selected.Count == 0
+        var marked = MarkedFiles();
+        _selectionLabel.Text = marked.Count == 0
             ? string.Empty
             : Lang.T(
-                $"Seçili: {SizeText.Count(selected.Count)} dosya · {SizeText.Format(selected.Sum(f => f.Size))}",
-                $"Selected: {SizeText.Count(selected.Count)} files · {SizeText.Format(selected.Sum(f => f.Size))}");
+                $"İşaretli: {SizeText.Count(marked.Count)} dosya · {SizeText.Format(marked.Sum(f => f.Size))}",
+                $"Marked: {SizeText.Count(marked.Count)} files · {SizeText.Format(marked.Sum(f => f.Size))}");
         UpdateButtons();
     }
 
@@ -526,23 +474,28 @@ internal sealed class MainForm : Form
     {
         bool idle = _cancel is null;
         bool hasResults = _groups.Count > 0;
+        bool hasMarks = _resultList.Marked.Count > 0;
         _removeFolderButton.Enabled = idle && _folderList.SelectedItems.Count > 0;
         _keepBox.Enabled = idle && hasResults;
         _autoSelectButton.Enabled = idle && hasResults;
-        _clearSelectionButton.Enabled = idle && _resultList.CheckedItems.Count > 0;
-        _deleteButton.Enabled = idle && _resultList.CheckedItems.Count > 0;
+        _clearSelectionButton.Enabled = idle && hasMarks;
+        _deleteButton.Enabled = idle && hasMarks;
+        _resultList.Enabled = idle || !hasResults;
     }
 
     private void ForFocusedFile(Action<string> action)
     {
-        if (_resultList.FocusedItem?.Tag is not DuplicateFile file)
+        if (_resultList.FocusedFile is { } file)
         {
-            return;
+            Try(() => action(file.Path));
         }
+    }
 
+    private void Try(Action action)
+    {
         try
         {
-            action(file.Path);
+            action();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or System.Runtime.InteropServices.ExternalException)
         {
@@ -552,36 +505,38 @@ internal sealed class MainForm : Form
 
     // ------------------------------------------------------------------ silme
 
-    private void DeleteSelected()
+    private async Task DeleteMarkedAsync()
     {
-        var selected = CheckedFiles().ToList();
-        if (selected.Count == 0)
+        var marked = MarkedFiles();
+        if (marked.Count == 0)
         {
             return;
         }
 
-        // Güvenlik: bir grubun bütün kopyaları seçiliyse dosya tamamen kaybolur; izin verme.
-        var selectedPaths = selected.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var losing = Selection.GroupsLosingAllCopies(_groups, selectedPaths);
+        // Güvenlik: bir grubun bütün kopyaları işaretliyse dosya tamamen kaybolur; izin verme.
+        var markedPaths = _resultList.Marked.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var losing = Selection.GroupsLosingAllCopies(_groups, markedPaths);
         if (losing.Count > 0)
         {
             MessageBox.Show(
                 this,
                 Lang.T(
-                    $"{losing.Count} grupta bütün kopyalar seçili. Silerseniz o dosyadan hiç kalmaz.\n\nÖrnek: {losing[0].Files[0].Name}\n\nHer gruptan en az bir dosyanın işaretini kaldırın.",
-                    $"All copies are selected in {losing.Count} group(s). Deleting them would leave no copy of that file.\n\nExample: {losing[0].Files[0].Name}\n\nUntick at least one file in each group."),
+                    $"{losing.Count} grupta bütün kopyalar işaretli. Silerseniz o dosyadan hiç kalmaz.\n\nÖrnek: {losing[0].Files[0].Name}\n\nHer gruptan en az bir dosyanın işaretini kaldırın.",
+                    $"All copies are marked in {losing.Count} group(s). Deleting them would leave no copy of that file.\n\nExample: {losing[0].Files[0].Name}\n\nUntick at least one file in each group."),
                 Text,
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
             return;
         }
 
-        string size = SizeText.Format(selected.Sum(f => f.Size));
+        string size = SizeText.Format(marked.Sum(f => f.Size));
         var answer = MessageBox.Show(
             this,
             Lang.T(
-                $"{SizeText.Count(selected.Count)} dosya ({size}) Geri Dönüşüm Kutusu'na gönderilecek. Gerekirse oradan geri alabilirsiniz.\n\nDevam edilsin mi?",
-                $"{SizeText.Count(selected.Count)} files ({size}) will be moved to the Recycle Bin. You can restore them from there if needed.\n\nContinue?"),
+                $"{SizeText.Count(marked.Count)} dosya ({size}) Geri Dönüşüm Kutusu'na gönderilecek. Gerekirse oradan geri alabilirsiniz.\n\n"
+                + "Her dosya, göndermeden hemen önce grubunda kalacak kopyayla bayt bayt yeniden karşılaştırılır. Birebir aynı değilse silinmez.\n\nDevam edilsin mi?",
+                $"{SizeText.Count(marked.Count)} files ({size}) will be moved to the Recycle Bin. You can restore them from there if needed.\n\n"
+                + "Right before moving, each file is compared byte by byte with the copy that stays in its group. If it is not identical, it is not deleted.\n\nContinue?"),
             Text,
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Question,
@@ -591,44 +546,62 @@ internal sealed class MainForm : Form
             return;
         }
 
-        var removed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var errors = new List<string>();
-        UseWaitCursor = true;
+        _cancel = new CancellationTokenSource();
+        var token = _cancel.Token;
+        var groups = _groups.ToList();
+        SetScanning(true);
+        _progressBar.Maximum = marked.Count;
+        var progress = new Progress<int>(done =>
+        {
+            _progressBar.Value = Math.Min(done, _progressBar.Maximum);
+            _statusLabel.Text = Lang.T(
+                $"Karşılaştırılıp gönderiliyor: {SizeText.Count(done)} / {SizeText.Count(marked.Count)}",
+                $"Verifying and moving: {SizeText.Count(done)} / {SizeText.Count(marked.Count)}");
+        });
+
+        RemovalResult result;
         try
         {
-            foreach (var file in selected)
-            {
-                if (FileActions.TrySendToRecycleBin(file.Path, out string? error))
-                {
-                    removed.Add(file.Path);
-                }
-                else
-                {
-                    errors.Add($"{file.Name}: {error}");
-                }
-            }
+            result = await Task.Run(() => SafeRemover.Remove(groups, markedPaths, FileActions.SendToRecycleBin, progress, token));
         }
         finally
         {
-            UseWaitCursor = false;
+            _cancel.Dispose();
+            _cancel = null;
+            SetScanning(false);
         }
 
-        // Silinenleri listeden çıkar; tek kopyası kalan gruplar artık kopya değil.
+        // Gönderilenler ve artık aynı olmayanlar listeden çıkar; tek kopyası kalan gruplar artık kopya değil.
+        var gone = result.Removed.Concat(result.Changed).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _groups = _groups
-            .Select(g => new DuplicateGroup(g.Hash, g.Size, g.Files.Where(f => !removed.Contains(f.Path)).ToList()))
+            .Select(g => new DuplicateGroup(g.Hash, g.Size, g.Files.Where(f => !gone.Contains(f.Path)).ToList()))
             .Where(g => g.Files.Count > 1)
             .ToList();
-        PopulateResults(keepChecks: true);
+        _resultList.SetGroups(_groups, _scannedRoots);
 
-        _statusLabel.Text = Lang.T(
-            $"{SizeText.Count(removed.Count)} dosya Geri Dönüşüm Kutusu'na gönderildi ({SizeText.Format(selected.Where(f => removed.Contains(f.Path)).Sum(f => f.Size))}).",
-            $"{SizeText.Count(removed.Count)} files moved to the Recycle Bin ({SizeText.Format(selected.Where(f => removed.Contains(f.Path)).Sum(f => f.Size))}).");
+        string text = Lang.T(
+            $"{SizeText.Count(result.Removed.Count)} dosya Geri Dönüşüm Kutusu'na gönderildi ({SizeText.Format(result.Removed.Sum(f => f.Size))}).",
+            $"{SizeText.Count(result.Removed.Count)} files moved to the Recycle Bin ({SizeText.Format(result.Removed.Sum(f => f.Size))}).");
+        if (result.Changed.Count > 0)
+        {
+            text += Lang.T(
+                $" {SizeText.Count(result.Changed.Count)} dosya taramadan sonra değiştiği için silinmedi.",
+                $" {SizeText.Count(result.Changed.Count)} files changed since the scan and were not deleted.");
+        }
 
-        if (errors.Count > 0)
+        if (result.Cancelled)
+        {
+            text += Lang.T(" Durduruldu.", " Stopped.");
+        }
+
+        _statusLabel.Text = text;
+
+        if (result.Failed.Count > 0)
         {
             MessageBox.Show(
                 this,
-                Lang.T("Bazı dosyalar silinemedi:\n\n", "Some files could not be deleted:\n\n") + string.Join("\n", errors.Take(10)),
+                Lang.T("Bazı dosyalar gönderilemedi:\n\n", "Some files could not be moved:\n\n")
+                    + string.Join("\n", result.Failed.Take(10).Select(f => $"{f.File.Name}: {f.Error}")),
                 Text,
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
@@ -642,6 +615,7 @@ internal sealed class MainForm : Form
         _settings.Folders = _folderList.Items.Cast<string>().ToList();
         _settings.IncludeSubfolders = _subfoldersCheck.Checked;
         _settings.SkipHiddenAndSystem = _hiddenCheck.Checked;
+        _settings.SkipProgramFiles = _programCheck.Checked;
         _settings.MinimumSizeKb = (int)_minimumBox.Value;
         _settings.KeepRule = (KeepRule)Math.Max(0, _keepBox.SelectedIndex);
         _settings.Language = Lang.Current;
@@ -651,7 +625,7 @@ internal sealed class MainForm : Form
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        ResizeColumns();
+        _resultList.ResizeColumns();
     }
 
     protected override void OnResize(EventArgs e)
@@ -659,20 +633,8 @@ internal sealed class MainForm : Form
         base.OnResize(e);
         if (IsHandleCreated)
         {
-            ResizeColumns();
+            _resultList.ResizeColumns();
         }
-    }
-
-    /// <summary>Ad ve Klasör sütunları pencereyle birlikte genişlesin.</summary>
-    private void ResizeColumns()
-    {
-        int size = LogicalToDeviceUnits(90);
-        int date = LogicalToDeviceUnits(130);
-        int rest = Math.Max(LogicalToDeviceUnits(300), _resultList.ClientSize.Width - size - date - SystemInformation.VerticalScrollBarWidth);
-        _nameColumn.Width = (int)(rest * 0.35);
-        _folderColumn.Width = rest - _nameColumn.Width;
-        _sizeColumn.Width = size;
-        _dateColumn.Width = date;
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -689,6 +651,7 @@ internal sealed class MainForm : Form
         {
             _headerFont.Dispose();
             _itemMenu.Dispose();
+            _toolTip.Dispose();
             _appIcon?.Dispose();
             _cancel?.Dispose();
         }

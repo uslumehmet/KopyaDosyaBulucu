@@ -13,9 +13,13 @@ A small Windows app that finds files with exactly the same content (duplicates) 
 - Scans one or more folders (including subfolders); you can drag and drop folders onto the window
 - Groups files with identical content even if their names differ; the group wasting the most space comes first
 - Automatically picks which copy to keep in each group: the oldest (the original), the newest or the one with the shortest folder path
-- Never deletes permanently: selected files go to the **Recycle Bin**
+- Shows **Keep** or **Delete** next to every file, so you can see at a glance what will be removed
+- Never deletes permanently: marked files go to the **Recycle Bin**
+- Right before deleting, compares each file **byte by byte** with the copy that stays in its group; files that changed after the scan are left alone
 - Won't let you delete every copy in a group
+- Skips program, project and virtual machine files (`node_modules`, `.git`, `bin`, `obj`, `.vmdk` virtual disks, etc.). They do contain identical files, but deleting them breaks that program or virtual machine
 - Can skip hidden/system files and very small files
+- Stays smooth with tens of thousands of results
 - Turkish and English interface
 
 ## How does it work?
@@ -25,10 +29,15 @@ Files are compared in three steps. Each step only looks at the files that passed
 1. **Size:** two files with different sizes cannot be duplicates.
 2. **First 64 KB:** only the beginning of same-size files is read; most different files are ruled out here.
 3. **SHA-256:** the remaining files are fingerprinted in full. Matching fingerprints mean identical content.
+4. **Before deleting:** each marked file is compared byte by byte once more with the copy that stays in its group. If even one byte differs, it is not deleted.
+
+Two different files having the same SHA-256 fingerprint by chance is practically impossible; step 4 also protects against files that change between the scan and the deletion.
 
 ## Usage
 
-Download the exe and double-click it. Choose folders with **Add folder...** and click **Scan**. In the results, **Select the others** keeps one file per group and ticks the rest; review the list and click **Move selected to Recycle Bin**. Double-click a file to show it in File Explorer.
+Download the exe and double-click it. Choose folders with **Add folder...** and click **Scan**.
+
+The sentence at the bottom decides which file stays: **Keep [the oldest file] in each group, [Mark the rest]**. Clicking the button leaves your chosen file in each group as **Keep** (green) and marks the others as **Delete** (red). You can change marks one by one by clicking the box or pressing Space. Review the list and click **Move marked files to Recycle Bin**. Double-click a file to show it in File Explorer.
 
 On first launch Windows may show a "Windows protected your PC" message. The app is not code-signed, so you can get past it with **More info → Run anyway**.
 
