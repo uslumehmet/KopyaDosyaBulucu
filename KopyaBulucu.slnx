@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/KopyaBulucu.Core/KopyaBulucu.Core.csproj" />
+    <Project Path="src/KopyaBulucu/KopyaBulucu.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/KopyaBulucu.Tests/KopyaBulucu.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationVisualStyles>true</ApplicationVisualStyles>
+    <AssemblyName>KopyaBulucu</AssemblyName>
+    <RootNamespace>KopyaBulucu</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Product>Kopya Dosya Bulucu</Product>
+    <Description>Windows için içeriği birebir aynı (kopya) dosyaları bulan ve güvenle silen araç.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KopyaBulucu.Core\KopyaBulucu.Core.csproj" />
+  </ItemGroup>
+
+</Project>
