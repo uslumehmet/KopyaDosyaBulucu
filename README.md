@@ -4,7 +4,7 @@
 
 Bilgisayarınızdaki içeriği birebir aynı dosyaları (kopyaları) bulan ve gereksiz yer kaplayanları güvenle silmenizi sağlayan küçük bir Windows uygulaması. Dosyaların adı farklı olsa bile içerikleri aynıysa bulur.
 
-**[KopyaBulucu.exe'yi indir](https://github.com/uslumehmet/KopyaBulucu/releases/latest/download/KopyaBulucu.exe)** · Windows 10 / 11 · Kurulum gerekmez
+**[KopyaBulucu.exe'yi indir](https://github.com/uslumehmet/KopyaDosyaBulucu/releases/latest/download/KopyaBulucu.exe)** · Windows 10 / 11 · Kurulum gerekmez
 
 ![Ekran görüntüsü](docs/ekran-goruntusu.png)
 

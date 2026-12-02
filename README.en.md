@@ -4,7 +4,7 @@
 
 A small Windows app that finds files with exactly the same content (duplicates) and lets you safely remove the ones wasting space. It finds them even when the file names are different.
 
-**[Download KopyaBulucu.exe](https://github.com/uslumehmet/KopyaBulucu/releases/latest/download/KopyaBulucu.exe)** · Windows 10 / 11 · No installation needed
+**[Download KopyaBulucu.exe](https://github.com/uslumehmet/KopyaDosyaBulucu/releases/latest/download/KopyaBulucu.exe)** · Windows 10 / 11 · No installation needed
 
 ![Screenshot](docs/screenshot-en.png)
 
